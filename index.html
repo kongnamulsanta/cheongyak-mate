@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>청약 메이트 — 내 청약 관리</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 상단 헤더 -->
+    <header class="app-header">
+      <div class="header-inner">
+        <h1 class="logo">🏠 청약 메이트</h1>
+        <div class="header-actions">
+          <button class="icon-btn" id="btn-export" title="데이터 내보내기">⬇</button>
+          <button class="icon-btn" id="btn-import" title="데이터 가져오기">⬆</button>
+          <input type="file" id="import-file" accept="application/json" hidden />
+        </div>
+      </div>
+    </header>
+
+    <!-- 본문: 페이지별로 렌더링 -->
+    <main class="app-main" id="view-root"></main>
+
+    <!-- 하단 탭 네비게이션 -->
+    <nav class="tab-bar" id="tab-bar">
+      <button class="tab" data-route="dashboard"><span class="tab-ico">🏡</span><span>홈</span></button>
+      <button class="tab" data-route="applications"><span class="tab-ico">📋</span><span>청약이력</span></button>
+      <button class="tab" data-route="calendar"><span class="tab-ico">📅</span><span>일정</span></button>
+      <button class="tab" data-route="notices"><span class="tab-ico">📢</span><span>공고</span></button>
+      <button class="tab" data-route="settings"><span class="tab-ico">⚙️</span><span>설정</span></button>
+    </nav>
+  </div>
+
+  <!-- 모달 컨테이너 -->
+  <div id="modal-root"></div>
+
+  <script src="storage.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
