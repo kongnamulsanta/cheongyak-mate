@@ -1,5 +1,5 @@
 /**
- * app.js — 청약 메이트 메인 로직
+ * app.js — 취준 메이트 메인 로직
  * 순수 JS. 해시 라우팅 + localStorage(Store).
  */
 (function () {
@@ -7,28 +7,34 @@
 
   // ====== 상수/도우미 ======
 
-  // 청약 결과 상태 정의 (색상 배지와 연동)
+  // 지원 진행/합불 상태 정의 (색상 배지와 연동)
   const STATUS = {
-    applied:   { label: '접수완료',       badge: 'blue'  },
-    waiting:   { label: '발표대기',       badge: 'amber' },
-    won:       { label: '당첨',           badge: 'green' },
-    docs:      { label: '서류제출 대상',  badge: 'green' },
-    reserve:   { label: '예비당첨',       badge: 'amber' },
-    lost:      { label: '낙첨',           badge: 'red'   },
-    cancelled: { label: '취소/포기',      badge: 'gray'  },
+    applied:    { label: '지원완료',     badge: 'blue'  },
+    doc_pass:   { label: '서류합격',     badge: 'green' },
+    doc_fail:   { label: '서류불합격',   badge: 'red'   },
+    test:       { label: '코테/필기',    badge: 'amber' },
+    interview:  { label: '면접 진행',    badge: 'amber' },
+    final_pass: { label: '최종합격',     badge: 'green' },
+    final_fail: { label: '최종불합격',   badge: 'red'   },
+    waiting:    { label: '발표대기',     badge: 'amber' },
+    cancelled:  { label: '지원취소/포기', badge: 'gray'  },
   };
 
-  // 청약 유형
-  const APPLY_TYPES = ['일반공급', '특별공급(생애최초)', '특별공급(신혼부부)', '특별공급(다자녀)', '특별공급(노부모)', '특별공급(기관추천)', '무순위/줍줍', '기타'];
+  // 합격으로 치는 상태 / 진행중으로 치는 상태 / 불합격 상태
+  const PASS_STATUSES = ['final_pass'];
+  const FAIL_STATUSES = ['doc_fail', 'final_fail'];
+  const ONGOING_STATUSES = ['applied', 'doc_pass', 'test', 'interview', 'waiting'];
 
-  // 일정 종류
+  // 고용 형태
+  const JOB_TYPES = ['정규직', '계약직', '인턴', '체험형 인턴', '신입 공채', '수시채용', '아르바이트', '기타'];
+
+  // 일정 종류 (지원·공고의 날짜들을 이벤트로 모음)
   const EVENT_KINDS = {
-    notice:    { label: '모집공고',   color: 'blue'  },
-    special:   { label: '특별공급',   color: 'amber' },
-    general:   { label: '일반공급',   color: 'blue'  },
-    announce:  { label: '당첨발표',   color: 'green' },
-    docs:      { label: '서류제출',   color: 'green' },
-    contract:  { label: '계약',       color: 'red'   },
+    deadline:  { label: '지원마감',   color: 'red'   },
+    apply:     { label: '지원',       color: 'blue'  },
+    test:      { label: '코테/필기',  color: 'amber' },
+    interview: { label: '면접',       color: 'amber' },
+    result:    { label: '결과발표',   color: 'green' },
     custom:    { label: '기타',       color: 'gray'  },
   };
 
@@ -118,7 +124,7 @@
     dashboard: renderDashboard,
     applications: renderApplications,
     calendar: renderCalendar,
-    notices: renderNotices,
+    postings: renderPostings,
     settings: renderSettings,
   };
 
@@ -145,54 +151,54 @@
   // ====== 페이지: 대시보드 ======
   function renderDashboard(root) {
     const apps = Store.getApplications();
-    const notices = Store.getNotices();
     const settings = Store.getSettings();
 
-    const won = apps.filter((a) => a.status === 'won' || a.status === 'docs').length;
-    const waiting = apps.filter((a) => a.status === 'applied' || a.status === 'waiting' || a.status === 'reserve').length;
-    const lost = apps.filter((a) => a.status === 'lost').length;
+    const passed = apps.filter((a) => PASS_STATUSES.includes(a.status)).length;
+    const ongoing = apps.filter((a) => ONGOING_STATUSES.includes(a.status)).length;
+    const failed = apps.filter((a) => FAIL_STATUSES.includes(a.status)).length;
 
-    const greeting = settings.nickname ? `${settings.nickname}님, 안녕하세요 👋` : '안녕하세요 👋';
+    const greeting = settings.nickname ? `${settings.nickname}님, 오늘도 화이팅 💪` : '오늘도 화이팅 💪';
     root.appendChild(el('div', { class: 'page-title' }, [greeting]));
-    root.appendChild(el('div', { class: 'page-sub' }, ['오늘도 당첨을 응원해요!']));
+    root.appendChild(el('div', { class: 'page-sub' }, ['좋은 결과가 기다리고 있어요!']));
 
     // 통계
     const grid = el('div', { class: 'stat-grid' });
-    grid.appendChild(statCard(apps.length, '총 청약', true));
-    grid.appendChild(statCard(won, '당첨/서류대상'));
-    grid.appendChild(statCard(waiting, '대기중'));
-    grid.appendChild(statCard(lost, '낙첨'));
+    grid.appendChild(statCard(apps.length, '총 지원', true));
+    grid.appendChild(statCard(ongoing, '진행중'));
+    grid.appendChild(statCard(passed, '최종합격'));
+    grid.appendChild(statCard(failed, '불합격'));
     root.appendChild(grid);
+
+    // 목표 대비 진행
+    if (settings.targetCount > 0) {
+      const pct = Math.min(100, Math.round((apps.length / settings.targetCount) * 100));
+      root.appendChild(sectionHead('목표 지원', '관리', () => navigate('settings')));
+      const c = el('div', { class: 'card' });
+      c.innerHTML = `
+        <div class="detail-row"><span class="k">목표</span><span class="v">${settings.targetCount}곳 중 ${apps.length}곳 지원</span></div>
+        <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+        <div class="item-meta" style="text-align:right;margin-top:6px">${pct}% 달성</div>
+      `;
+      root.appendChild(c);
+    }
 
     // 다가오는 일정
     root.appendChild(sectionHead('다가오는 일정', '전체 보기', () => navigate('calendar')));
     const events = collectEvents().filter((e) => daysUntil(e.date) >= 0)
       .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     if (events.length === 0) {
-      root.appendChild(emptyState('📭', '예정된 일정이 없어요', '공고를 등록하면 일정이 여기 모여요'));
+      root.appendChild(emptyState('📭', '예정된 일정이 없어요', '공고나 지원에 날짜를 넣으면 여기 모여요'));
     } else {
       const card = el('div', { class: 'card' });
       events.forEach((e) => card.appendChild(eventRow(e)));
       root.appendChild(card);
     }
 
-    // 청약통장 요약
-    if (settings.paymentCount || settings.depositAmount) {
-      root.appendChild(sectionHead('내 청약통장', '관리', () => navigate('settings')));
-      const c = el('div', { class: 'card' });
-      c.innerHTML = `
-        <div class="detail-row"><span class="k">납입 횟수</span><span class="v">${Number(settings.paymentCount||0).toLocaleString()}회</span></div>
-        <div class="detail-row"><span class="k">총 납입액</span><span class="v">${Number(settings.depositAmount||0).toLocaleString()}원</span></div>
-        ${settings.accountOpenDate ? `<div class="detail-row"><span class="k">가입일</span><span class="v">${fmtDate(settings.accountOpenDate)}</span></div>` : ''}
-      `;
-      root.appendChild(c);
-    }
-
-    // 최근 청약
-    root.appendChild(sectionHead('최근 청약', '전체 보기', () => navigate('applications')));
+    // 최근 지원
+    root.appendChild(sectionHead('최근 지원', '전체 보기', () => navigate('applications')));
     const recent = apps.slice().sort((a, b) => (b.applyDate||'').localeCompare(a.applyDate||'')).slice(0, 3);
     if (recent.length === 0) {
-      root.appendChild(emptyState('🏠', '아직 등록한 청약이 없어요', '하단 청약이력 탭에서 추가해보세요'));
+      root.appendChild(emptyState('💼', '아직 등록한 지원이 없어요', '하단 지원현황 탭에서 추가해보세요'));
     } else {
       const list = el('div', { class: 'list' });
       recent.forEach((a) => list.appendChild(appItem(a)));
@@ -219,15 +225,37 @@
     ]);
   }
 
-  // ====== 페이지: 청약 이력 ======
-  function renderApplications(root) {
-    root.appendChild(el('div', { class: 'page-title' }, ['청약 이력']));
-    root.appendChild(el('div', { class: 'page-sub' }, ['내가 넣은 청약을 한눈에 관리해요']));
+  // ====== 페이지: 지원 현황 ======
+  let appFilter = 'all';
 
-    const apps = Store.getApplications().slice().sort((a, b) => (b.applyDate||'').localeCompare(a.applyDate||''));
+  function renderApplications(root) {
+    root.appendChild(el('div', { class: 'page-title' }, ['지원 현황']));
+    root.appendChild(el('div', { class: 'page-sub' }, ['내가 지원한 곳을 한눈에 관리해요']));
+
+    let apps = Store.getApplications().slice().sort((a, b) => (b.applyDate||'').localeCompare(a.applyDate||''));
+
+    // 필터 칩
+    const filters = [
+      ['all', '전체'],
+      ['ongoing', '진행중'],
+      ['pass', '합격'],
+      ['fail', '불합격'],
+    ];
+    const chips = el('div', { class: 'chips' });
+    filters.forEach(([key, label]) => {
+      chips.appendChild(el('button', {
+        class: 'chip' + (appFilter === key ? ' active' : ''),
+        onclick: () => { appFilter = key; render(); },
+      }, [label]));
+    });
+    root.appendChild(chips);
+
+    if (appFilter === 'ongoing') apps = apps.filter((a) => ONGOING_STATUSES.includes(a.status));
+    else if (appFilter === 'pass') apps = apps.filter((a) => PASS_STATUSES.includes(a.status));
+    else if (appFilter === 'fail') apps = apps.filter((a) => FAIL_STATUSES.includes(a.status));
 
     if (apps.length === 0) {
-      root.appendChild(emptyState('📋', '등록된 청약이 없어요', '아래 + 버튼으로 첫 청약을 기록해보세요'));
+      root.appendChild(emptyState('📋', '해당하는 지원이 없어요', '아래 + 버튼으로 지원을 기록해보세요'));
     } else {
       const list = el('div', { class: 'list' });
       apps.forEach((a) => list.appendChild(appItem(a)));
@@ -239,21 +267,32 @@
 
   function appItem(a) {
     const item = el('div', { class: 'item', onclick: () => openApplicationDetail(a.id) });
-    const dd = a.announceDate ? ddayLabel(a.announceDate) : null;
+    // 다가오는 전형 날짜로 D-day (코테/면접/결과 중 가장 가까운 미래)
+    const nextDate = nextDeadlineOf(a);
+    const dd = nextDate ? ddayLabel(nextDate) : null;
     item.innerHTML = `
       <div class="item-top">
         <div>
-          <div class="item-name">${esc(a.name || '이름 없음')}</div>
-          <div class="item-meta">${esc(a.region || '')}${a.applyType ? ' · ' + esc(a.applyType) : ''}</div>
+          <div class="item-name">${esc(a.company || '회사 없음')}</div>
+          <div class="item-meta">${esc(a.position || '')}${a.jobType ? ' · ' + esc(a.jobType) : ''}</div>
         </div>
-        ${dd && (a.status === 'applied' || a.status === 'waiting') ? `<span class="dday ${dd.cls}">${dd.text}</span>` : ''}
+        ${dd && ONGOING_STATUSES.includes(a.status) ? `<span class="dday ${dd.cls}">${dd.text}</span>` : ''}
       </div>
       <div class="item-tags">
         ${badge(a.status)}
-        ${a.applyDate ? `<span class="badge gray">접수 ${esc(fmtDate(a.applyDate))}</span>` : ''}
+        ${a.applyDate ? `<span class="badge gray">지원 ${esc(fmtDate(a.applyDate))}</span>` : ''}
       </div>
     `;
     return item;
+  }
+
+  // 지원 건의 다음 다가오는 전형 날짜
+  function nextDeadlineOf(a) {
+    const cands = [a.testDate, a.interviewDate, a.resultDate].filter(Boolean);
+    const future = cands.filter((d) => daysUntil(d) >= 0).sort();
+    if (future.length) return future[0];
+    // 미래 일정 없으면 가장 가까운 과거라도 표시 안 함
+    return null;
   }
 
   function openApplicationDetail(id) {
@@ -261,31 +300,29 @@
     if (!a) return;
     const body = el('div', {});
     const rows = [
-      ['단지명', a.name],
-      ['지역', a.region],
-      ['주택형/평형', a.houseType],
-      ['청약 유형', a.applyType],
-      ['접수일', a.applyDate ? fmtDate(a.applyDate) : null],
-      ['발표일', a.announceDate ? fmtDate(a.announceDate) : null],
-      ['서류제출일', a.docsDate ? fmtDate(a.docsDate) : null],
-      ['계약일', a.contractDate ? fmtDate(a.contractDate) : null],
-      ['공급금액', a.price ? Number(a.price).toLocaleString() + '원' : null],
-      ['청약 가점', a.score ? a.score + '점' : null],
-      ['경쟁률', a.competition],
+      ['회사명', a.company],
+      ['직무/포지션', a.position],
+      ['고용 형태', a.jobType],
+      ['지원일', a.applyDate ? fmtDate(a.applyDate) : null],
+      ['코테/필기일', a.testDate ? fmtDate(a.testDate) : null],
+      ['면접일', a.interviewDate ? fmtDate(a.interviewDate) : null],
+      ['결과발표일', a.resultDate ? fmtDate(a.resultDate) : null],
+      ['지원 경로', a.channel],
     ];
     let html = `<div style="margin-bottom:14px">${badge(a.status)}</div>`;
     rows.forEach(([k, v]) => { if (v) html += `<div class="detail-row"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`; });
+    if (a.link) html += `<div class="detail-row"><span class="k">공고 링크</span><span class="v"><a href="${esc(a.link)}" target="_blank" style="color:var(--blue)">열기 ↗</a></span></div>`;
     if (a.memo) html += `<div class="divider"></div><div class="item-meta" style="white-space:pre-wrap;line-height:1.5">${esc(a.memo)}</div>`;
     body.innerHTML = html;
 
     const btns = el('div', { class: 'btn-row' }, [
       el('button', { class: 'btn ghost', onclick: () => { closeModal(); openApplicationForm(a); } }, ['수정']),
       el('button', { class: 'btn danger', onclick: () => {
-        if (confirm('이 청약 기록을 삭제할까요?')) { Store.deleteApplication(id); closeModal(); render(); toast('삭제했어요'); }
+        if (confirm('이 지원 기록을 삭제할까요?')) { Store.deleteApplication(id); closeModal(); render(); toast('삭제했어요'); }
       } }, ['삭제']),
     ]);
     body.appendChild(btns);
-    openModal(a.name || '청약 상세', body);
+    openModal(a.company || '지원 상세', body);
   }
 
   function openApplicationForm(existing) {
@@ -293,19 +330,18 @@
     const form = el('form', {});
     form.innerHTML = `
       <div class="form-group">
-        <label>단지명 *</label>
-        <input name="name" required placeholder="예: OO자이 3단지" value="${esc(a.name)}" />
+        <label>회사명 *</label>
+        <input name="company" required placeholder="예: OO테크" value="${esc(a.company)}" />
       </div>
       <div class="form-row">
-        <div class="form-group"><label>지역</label><input name="region" placeholder="예: 서울 강동구" value="${esc(a.region)}" /></div>
-        <div class="form-group"><label>주택형</label><input name="houseType" placeholder="예: 84A" value="${esc(a.houseType)}" /></div>
-      </div>
-      <div class="form-group">
-        <label>청약 유형</label>
-        <select name="applyType">
-          <option value="">선택 안 함</option>
-          ${APPLY_TYPES.map((t) => `<option ${a.applyType===t?'selected':''}>${t}</option>`).join('')}
-        </select>
+        <div class="form-group"><label>직무/포지션</label><input name="position" placeholder="예: 백엔드 개발자" value="${esc(a.position)}" /></div>
+        <div class="form-group">
+          <label>고용 형태</label>
+          <select name="jobType">
+            <option value="">선택 안 함</option>
+            ${JOB_TYPES.map((t) => `<option ${a.jobType===t?'selected':''}>${t}</option>`).join('')}
+          </select>
+        </div>
       </div>
       <div class="form-group">
         <label>진행 상태 *</label>
@@ -314,19 +350,16 @@
         </select>
       </div>
       <div class="form-row">
-        <div class="form-group"><label>접수일</label><input type="date" name="applyDate" value="${esc(a.applyDate)}" /></div>
-        <div class="form-group"><label>당첨발표일</label><input type="date" name="announceDate" value="${esc(a.announceDate)}" /></div>
+        <div class="form-group"><label>지원일</label><input type="date" name="applyDate" value="${esc(a.applyDate)}" /></div>
+        <div class="form-group"><label>코테/필기일</label><input type="date" name="testDate" value="${esc(a.testDate)}" /></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label>서류제출일</label><input type="date" name="docsDate" value="${esc(a.docsDate)}" /></div>
-        <div class="form-group"><label>계약일</label><input type="date" name="contractDate" value="${esc(a.contractDate)}" /></div>
+        <div class="form-group"><label>면접일</label><input type="date" name="interviewDate" value="${esc(a.interviewDate)}" /></div>
+        <div class="form-group"><label>결과발표일</label><input type="date" name="resultDate" value="${esc(a.resultDate)}" /></div>
       </div>
-      <div class="form-row">
-        <div class="form-group"><label>공급금액(원)</label><input type="number" name="price" placeholder="예: 650000000" value="${esc(a.price)}" /></div>
-        <div class="form-group"><label>청약 가점</label><input type="number" name="score" placeholder="예: 54" value="${esc(a.score)}" /></div>
-      </div>
-      <div class="form-group"><label>경쟁률</label><input name="competition" placeholder="예: 12.3 : 1" value="${esc(a.competition)}" /></div>
-      <div class="form-group"><label>메모</label><textarea name="memo" placeholder="자유롭게 기록하세요">${esc(a.memo)}</textarea></div>
+      <div class="form-group"><label>지원 경로</label><input name="channel" placeholder="예: 사람인 / 회사 홈페이지 / 추천" value="${esc(a.channel)}" /></div>
+      <div class="form-group"><label>공고 링크</label><input name="link" placeholder="https://..." value="${esc(a.link)}" /></div>
+      <div class="form-group"><label>메모</label><textarea name="memo" placeholder="자기소개서 요약, 면접 후기 등 자유롭게">${esc(a.memo)}</textarea></div>
       <div class="btn-row">
         <button type="button" class="btn ghost" id="cancel">취소</button>
         <button type="submit" class="btn">저장</button>
@@ -337,109 +370,112 @@
       e.preventDefault();
       const fd = new FormData(form);
       const data = Object.fromEntries(fd.entries());
-      if (!data.name.trim()) { toast('단지명을 입력해주세요'); return; }
+      if (!data.company.trim()) { toast('회사명을 입력해주세요'); return; }
       if (existing && existing.id) Store.updateApplication(existing.id, data);
       else Store.addApplication(data);
-      closeModal(); render(); toast(existing ? '수정했어요' : '청약을 등록했어요');
+      closeModal(); render(); toast(existing ? '수정했어요' : '지원을 등록했어요');
     });
-    openModal(existing ? '청약 수정' : '청약 등록', form);
+    openModal(existing ? '지원 수정' : '지원 등록', form);
   }
 
-  // ====== 페이지: 공고(관심 단지) ======
-  function renderNotices(root) {
+  // ====== 페이지: 공고(관심 채용) ======
+  function renderPostings(root) {
     root.appendChild(el('div', { class: 'page-title' }, ['관심 공고']));
-    root.appendChild(el('div', { class: 'page-sub' }, ['넣고 싶은 단지와 접수 일정을 미리 챙겨요']));
+    root.appendChild(el('div', { class: 'page-sub' }, ['지원하고 싶은 공고와 마감일을 미리 챙겨요']));
 
-    const notices = Store.getNotices().slice().sort((a, b) => (a.noticeDate||'z').localeCompare(b.noticeDate||'z'));
-    if (notices.length === 0) {
-      root.appendChild(emptyState('📢', '관심 공고가 없어요', '청약 공고를 보고 관심 단지를 등록해보세요'));
+    const postings = Store.getPostings().slice().sort((a, b) => (a.deadline||'z').localeCompare(b.deadline||'z'));
+    if (postings.length === 0) {
+      root.appendChild(emptyState('📢', '관심 공고가 없어요', '채용 공고를 보고 관심 목록에 담아보세요'));
     } else {
       const list = el('div', { class: 'list' });
-      notices.forEach((n) => list.appendChild(noticeItem(n)));
+      postings.forEach((n) => list.appendChild(postingItem(n)));
       root.appendChild(list);
     }
-    root.appendChild(fab(() => openNoticeForm()));
+    root.appendChild(fab(() => openPostingForm()));
   }
 
-  function noticeItem(n) {
-    const item = el('div', { class: 'item', onclick: () => openNoticeDetail(n.id) });
-    const dd = n.generalDate ? ddayLabel(n.generalDate) : (n.noticeDate ? ddayLabel(n.noticeDate) : null);
+  function postingItem(n) {
+    const item = el('div', { class: 'item', onclick: () => openPostingDetail(n.id) });
+    const dd = n.deadline ? ddayLabel(n.deadline) : null;
     item.innerHTML = `
       <div class="item-top">
         <div>
-          <div class="item-name">${esc(n.name || '이름 없음')}</div>
-          <div class="item-meta">${esc(n.region || '')}${n.supplyType ? ' · ' + esc(n.supplyType) : ''}</div>
+          <div class="item-name">${esc(n.company || '회사 없음')}</div>
+          <div class="item-meta">${esc(n.position || '')}${n.jobType ? ' · ' + esc(n.jobType) : ''}</div>
         </div>
         ${dd ? `<span class="dday ${dd.cls}">${dd.text}</span>` : ''}
       </div>
       <div class="item-tags">
         ${n.interest ? `<span class="badge amber">⭐ 관심</span>` : ''}
-        ${n.generalDate ? `<span class="badge blue">일반 ${esc(fmtDate(n.generalDate))}</span>` : ''}
+        ${n.deadline ? `<span class="badge red">마감 ${esc(fmtDate(n.deadline))}</span>` : `<span class="badge gray">상시</span>`}
       </div>
     `;
     return item;
   }
 
-  function openNoticeDetail(id) {
-    const n = Store.getNotices().find((x) => x.id === id);
+  function openPostingDetail(id) {
+    const n = Store.getPostings().find((x) => x.id === id);
     if (!n) return;
     const body = el('div', {});
     const rows = [
-      ['단지명', n.name],
-      ['지역', n.region],
-      ['공급 유형', n.supplyType],
-      ['모집공고일', n.noticeDate ? fmtDate(n.noticeDate) : null],
-      ['특별공급 접수', n.specialDate ? fmtDate(n.specialDate) : null],
-      ['일반공급 접수', n.generalDate ? fmtDate(n.generalDate) : null],
-      ['당첨발표일', n.announceDate ? fmtDate(n.announceDate) : null],
-      ['세대수', n.units],
+      ['회사명', n.company],
+      ['직무/포지션', n.position],
+      ['고용 형태', n.jobType],
+      ['접수 시작일', n.openDate ? fmtDate(n.openDate) : null],
+      ['지원 마감일', n.deadline ? fmtDate(n.deadline) : null],
+      ['근무지', n.location],
     ];
     let html = '';
     rows.forEach(([k, v]) => { if (v) html += `<div class="detail-row"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`; });
-    if (n.link) html += `<div class="detail-row"><span class="k">링크</span><span class="v"><a href="${esc(n.link)}" target="_blank" style="color:var(--blue)">열기 ↗</a></span></div>`;
+    if (n.link) html += `<div class="detail-row"><span class="k">공고 링크</span><span class="v"><a href="${esc(n.link)}" target="_blank" style="color:var(--blue)">열기 ↗</a></span></div>`;
     if (n.memo) html += `<div class="divider"></div><div class="item-meta" style="white-space:pre-wrap;line-height:1.5">${esc(n.memo)}</div>`;
     body.innerHTML = html;
     const btns = el('div', { class: 'btn-row' }, [
       el('button', { class: 'btn', onclick: () => {
-        // 공고 → 청약 이력으로 전환
+        // 공고 → 지원 현황으로 전환
         closeModal();
-        openApplicationForm({ name: n.name, region: n.region, applyType: '', status: 'applied',
-          applyDate: n.generalDate || n.specialDate || '', announceDate: n.announceDate || '' });
-      } }, ['청약 접수했어요']),
+        openApplicationForm({
+          company: n.company, position: n.position, jobType: n.jobType || '',
+          status: 'applied', applyDate: new Date().toISOString().slice(0,10),
+          channel: '', link: n.link || '',
+        });
+      } }, ['여기 지원했어요']),
     ]);
     const btns2 = el('div', { class: 'btn-row' }, [
-      el('button', { class: 'btn ghost', onclick: () => { closeModal(); openNoticeForm(n); } }, ['수정']),
+      el('button', { class: 'btn ghost', onclick: () => { closeModal(); openPostingForm(n); } }, ['수정']),
       el('button', { class: 'btn danger', onclick: () => {
-        if (confirm('이 공고를 삭제할까요?')) { Store.deleteNotice(id); closeModal(); render(); toast('삭제했어요'); }
+        if (confirm('이 공고를 삭제할까요?')) { Store.deletePosting(id); closeModal(); render(); toast('삭제했어요'); }
       } }, ['삭제']),
     ]);
     body.appendChild(btns); body.appendChild(btns2);
-    openModal(n.name || '공고 상세', body);
+    openModal(n.company || '공고 상세', body);
   }
 
-  function openNoticeForm(existing) {
+  function openPostingForm(existing) {
     const n = existing || { interest: true };
     const form = el('form', {});
     form.innerHTML = `
-      <div class="form-group"><label>단지명 *</label><input name="name" required placeholder="예: OO힐스테이트" value="${esc(n.name)}" /></div>
+      <div class="form-group"><label>회사명 *</label><input name="company" required placeholder="예: OO그룹" value="${esc(n.company)}" /></div>
       <div class="form-row">
-        <div class="form-group"><label>지역</label><input name="region" placeholder="예: 경기 하남" value="${esc(n.region)}" /></div>
-        <div class="form-group"><label>공급 유형</label><input name="supplyType" placeholder="예: 민영/공공" value="${esc(n.supplyType)}" /></div>
+        <div class="form-group"><label>직무/포지션</label><input name="position" placeholder="예: 데이터 분석가" value="${esc(n.position)}" /></div>
+        <div class="form-group">
+          <label>고용 형태</label>
+          <select name="jobType">
+            <option value="">선택 안 함</option>
+            ${JOB_TYPES.map((t) => `<option ${n.jobType===t?'selected':''}>${t}</option>`).join('')}
+          </select>
+        </div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label>모집공고일</label><input type="date" name="noticeDate" value="${esc(n.noticeDate)}" /></div>
-        <div class="form-group"><label>세대수</label><input name="units" placeholder="예: 1,200세대" value="${esc(n.units)}" /></div>
+        <div class="form-group"><label>접수 시작일</label><input type="date" name="openDate" value="${esc(n.openDate)}" /></div>
+        <div class="form-group"><label>지원 마감일</label><input type="date" name="deadline" value="${esc(n.deadline)}" /></div>
       </div>
-      <div class="form-row">
-        <div class="form-group"><label>특별공급 접수</label><input type="date" name="specialDate" value="${esc(n.specialDate)}" /></div>
-        <div class="form-group"><label>일반공급 접수</label><input type="date" name="generalDate" value="${esc(n.generalDate)}" /></div>
-      </div>
-      <div class="form-group"><label>당첨발표일</label><input type="date" name="announceDate" value="${esc(n.announceDate)}" /></div>
+      <div class="form-group"><label>근무지</label><input name="location" placeholder="예: 서울 강남 / 재택" value="${esc(n.location)}" /></div>
       <div class="form-group"><label>공고 링크</label><input name="link" placeholder="https://..." value="${esc(n.link)}" /></div>
       <div class="form-group">
-        <label><input type="checkbox" name="interest" ${n.interest ? 'checked' : ''} style="width:auto;margin-right:6px;vertical-align:middle"> 관심 단지로 표시</label>
+        <label><input type="checkbox" name="interest" ${n.interest ? 'checked' : ''} style="width:auto;margin-right:6px;vertical-align:middle"> 관심 공고로 표시</label>
       </div>
-      <div class="form-group"><label>메모</label><textarea name="memo" placeholder="자유 메모">${esc(n.memo)}</textarea></div>
+      <div class="form-group"><label>메모</label><textarea name="memo" placeholder="자격요건, 우대사항 등 자유 메모">${esc(n.memo)}</textarea></div>
       <div class="btn-row">
         <button type="button" class="btn ghost" id="cancel">취소</button>
         <button type="submit" class="btn">저장</button>
@@ -451,28 +487,28 @@
       const fd = new FormData(form);
       const data = Object.fromEntries(fd.entries());
       data.interest = fd.get('interest') === 'on';
-      if (!data.name.trim()) { toast('단지명을 입력해주세요'); return; }
-      if (existing && existing.id) Store.updateNotice(existing.id, data);
-      else Store.addNotice(data);
+      if (!data.company.trim()) { toast('회사명을 입력해주세요'); return; }
+      if (existing && existing.id) Store.updatePosting(existing.id, data);
+      else Store.addPosting(data);
       closeModal(); render(); toast(existing ? '수정했어요' : '공고를 등록했어요');
     });
     openModal(existing ? '공고 수정' : '공고 등록', form);
   }
 
-  // ====== 일정 수집 (청약이력 + 공고의 모든 날짜를 이벤트로) ======
+  // ====== 일정 수집 (지원현황 + 공고의 모든 날짜를 이벤트로) ======
   function collectEvents() {
     const events = [];
     Store.getApplications().forEach((a) => {
-      if (a.applyDate) events.push({ date: a.applyDate, title: a.name, kind: 'general', sub: '접수' });
-      if (a.announceDate) events.push({ date: a.announceDate, title: a.name, kind: 'announce', sub: '당첨발표' });
-      if (a.docsDate) events.push({ date: a.docsDate, title: a.name, kind: 'docs', sub: '서류제출' });
-      if (a.contractDate) events.push({ date: a.contractDate, title: a.name, kind: 'contract', sub: '계약' });
+      const who = a.company || '';
+      if (a.applyDate) events.push({ date: a.applyDate, title: who, kind: 'apply', sub: '지원' });
+      if (a.testDate) events.push({ date: a.testDate, title: who, kind: 'test', sub: '코테/필기' });
+      if (a.interviewDate) events.push({ date: a.interviewDate, title: who, kind: 'interview', sub: '면접' });
+      if (a.resultDate) events.push({ date: a.resultDate, title: who, kind: 'result', sub: '결과발표' });
     });
-    Store.getNotices().forEach((n) => {
-      if (n.noticeDate) events.push({ date: n.noticeDate, title: n.name, kind: 'notice', sub: '모집공고' });
-      if (n.specialDate) events.push({ date: n.specialDate, title: n.name, kind: 'special', sub: '특별공급' });
-      if (n.generalDate) events.push({ date: n.generalDate, title: n.name, kind: 'general', sub: '일반공급' });
-      if (n.announceDate) events.push({ date: n.announceDate, title: n.name, kind: 'announce', sub: '당첨발표' });
+    Store.getPostings().forEach((n) => {
+      const who = n.company || '';
+      if (n.openDate) events.push({ date: n.openDate, title: who, kind: 'apply', sub: '접수시작' });
+      if (n.deadline) events.push({ date: n.deadline, title: who, kind: 'deadline', sub: '지원마감' });
     });
     return events;
   }
@@ -497,7 +533,7 @@
 
   function renderCalendar(root) {
     root.appendChild(el('div', { class: 'page-title' }, ['일정']));
-    root.appendChild(el('div', { class: 'page-sub' }, ['청약 접수·발표·계약 일정을 달력으로 확인해요']));
+    root.appendChild(el('div', { class: 'page-sub' }, ['마감·코테·면접·발표 일정을 달력으로 확인해요']));
 
     const events = collectEvents();
     const byDate = {};
@@ -568,10 +604,10 @@
   }
   function openCustomEventHint() {
     const body = el('div', {});
-    body.innerHTML = `<p class="muted" style="line-height:1.6">일정은 <b>청약이력</b>과 <b>관심공고</b>에 입력한 날짜에서 자동으로 모여요.<br><br>새 일정을 추가하려면 공고나 청약을 등록하면서 날짜를 입력해주세요.</p>`;
+    body.innerHTML = `<p class="muted" style="line-height:1.6">일정은 <b>지원현황</b>과 <b>관심공고</b>에 입력한 날짜에서 자동으로 모여요.<br><br>새 일정을 추가하려면 공고나 지원을 등록하면서 날짜를 입력해주세요.</p>`;
     const btns = el('div', { class: 'btn-row' }, [
-      el('button', { class: 'btn ghost', onclick: () => { closeModal(); navigate('notices'); } }, ['공고 등록']),
-      el('button', { class: 'btn', onclick: () => { closeModal(); navigate('applications'); } }, ['청약 등록']),
+      el('button', { class: 'btn ghost', onclick: () => { closeModal(); navigate('postings'); } }, ['공고 등록']),
+      el('button', { class: 'btn', onclick: () => { closeModal(); navigate('applications'); } }, ['지원 등록']),
     ]);
     body.appendChild(btns);
     openModal('일정 추가 안내', body);
@@ -580,34 +616,20 @@
   // ====== 페이지: 설정 ======
   function renderSettings(root) {
     root.appendChild(el('div', { class: 'page-title' }, ['설정']));
-    root.appendChild(el('div', { class: 'page-sub' }, ['내 정보와 청약통장을 관리해요']));
+    root.appendChild(el('div', { class: 'page-sub' }, ['내 정보와 데이터를 관리해요']));
 
     const s = Store.getSettings();
     const form = el('form', { class: 'card' });
     form.innerHTML = `
       <div class="form-group"><label>닉네임</label><input name="nickname" placeholder="홈 화면 인사에 쓰여요" value="${esc(s.nickname)}" /></div>
-      <div class="form-group"><label>거주 지역</label><input name="region" placeholder="예: 서울특별시" value="${esc(s.region)}" /></div>
-      <div class="form-group">
-        <label>세대 유형</label>
-        <select name="householdType">
-          <option value="">선택 안 함</option>
-          ${['일반','생애최초','신혼부부','다자녀','노부모부양','청년','기타'].map((t)=>`<option ${s.householdType===t?'selected':''}>${t}</option>`).join('')}
-        </select>
-      </div>
-      <div class="divider"></div>
-      <div style="font-weight:700;margin-bottom:10px">🏦 청약통장</div>
-      <div class="form-group"><label>가입일</label><input type="date" name="accountOpenDate" value="${esc(s.accountOpenDate)}" /></div>
-      <div class="form-row">
-        <div class="form-group"><label>납입 횟수</label><input type="number" name="paymentCount" value="${esc(s.paymentCount)}" /></div>
-        <div class="form-group"><label>총 납입액(원)</label><input type="number" name="depositAmount" value="${esc(s.depositAmount)}" /></div>
-      </div>
+      <div class="form-group"><label>희망 직무/분야</label><input name="jobField" placeholder="예: 백엔드 개발, 마케팅" value="${esc(s.jobField)}" /></div>
+      <div class="form-group"><label>목표 지원 수</label><input type="number" name="targetCount" placeholder="예: 30" value="${esc(s.targetCount)}" /></div>
       <button type="submit" class="btn block">저장</button>
     `;
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(form).entries());
-      data.paymentCount = Number(data.paymentCount) || 0;
-      data.depositAmount = Number(data.depositAmount) || 0;
+      data.targetCount = Number(data.targetCount) || 0;
       Store.saveSettings(data);
       toast('저장했어요'); render();
     });
@@ -632,7 +654,7 @@
     dataCard.appendChild(b1); dataCard.appendChild(b2); dataCard.appendChild(b3);
     root.appendChild(dataCard);
 
-    root.appendChild(el('p', { class: 'text-c muted', style: 'margin-top:20px' }, ['청약 메이트 v1.0']));
+    root.appendChild(el('p', { class: 'text-c muted', style: 'margin-top:20px' }, ['취준 메이트 v1.0']));
   }
 
   // ====== FAB ======
@@ -645,7 +667,7 @@
     const data = Store.exportAll();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const a = el('a', { href: url, download: `청약메이트_백업_${new Date().toISOString().slice(0,10)}.json` });
+    const a = el('a', { href: url, download: `취준메이트_백업_${new Date().toISOString().slice(0,10)}.json` });
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
     toast('백업 파일을 내보냈어요');
@@ -671,10 +693,8 @@
       e.target.value = '';
     });
     window.addEventListener('hashchange', render);
-    if (!location.hash) location.hash = '#/dashboard';
     render();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  init();
 })();
